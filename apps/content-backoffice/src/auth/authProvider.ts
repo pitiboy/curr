@@ -2,6 +2,7 @@ import { strapiAuthProvider, strapiHttpClient } from 'ra-strapi';
 import type { AuthProvider, UserIdentity } from 'react-admin';
 
 import { STRAPI_URL } from '../config';
+import { withWakeBootstrapGuard } from '../deploy/wakeBootstrap';
 import { isGoogleOAuthReturn } from './googleLogin';
 import {
   notifyStrapiAuthChanged,
@@ -23,7 +24,7 @@ const innerAuthProvider = strapiAuthProvider({
   storage,
 });
 
-const httpClient = strapiHttpClient({ storage });
+const httpClient = withWakeBootstrapGuard(strapiHttpClient({ storage }));
 
 async function fetchCurrentUser(): Promise<StrapiMeResponse> {
   const { json } = await httpClient(`${STRAPI_URL}/api/users/me?populate=role`);
