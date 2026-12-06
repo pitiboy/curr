@@ -3,6 +3,7 @@ import { Admin, CustomRoutes, Resource } from 'react-admin';
 import { Route } from 'react-router-dom';
 
 import { authProvider } from './auth/authProvider';
+import { BackendWakeChecker } from './deploy/BackendWakeChecker';
 import { DeployRefreshChecker } from './deploy/DeployRefreshChecker';
 import { CONTENT_ROLES } from './auth/roles';
 import { TRANSACTION_WORKFLOW_PREFILL_ROLES } from './data/accountRowSelection';
@@ -51,6 +52,7 @@ export function App() {
   return (
     <BackofficeConfigProvider>
       <DeployRefreshChecker />
+      <BackendWakeChecker />
       <JotaiProvider>
         <Admin
           authProvider={authProvider}

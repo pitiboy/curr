@@ -2,6 +2,7 @@ import { strapiDataProvider, strapiHttpClient } from 'ra-strapi';
 import type { DataProvider, GetListParams } from 'react-admin';
 
 import { STRAPI_URL } from '../config';
+import { withWakeBootstrapGuard } from '../deploy/wakeBootstrap';
 import {
   deleteAsset,
   fetchAsset,
@@ -35,7 +36,7 @@ import {
 } from './transactionDraft';
 import { withDocumentId } from './withDocumentId';
 
-const httpClient = strapiHttpClient();
+const httpClient = withWakeBootstrapGuard(strapiHttpClient());
 const PAGE_SIZE = 100;
 
 type StrapiListResponse = {
