@@ -47,7 +47,7 @@ describe('aggregateHenInventoryReport', () => {
     ).toBeNull();
   });
 
-  it('tracks stock per alom and splits slaughter vs transfer', () => {
+  it('tracks stock per alom and counts all member outflows as slaughter', () => {
     const rows: HenReportTx[] = [
       tx({
         date: '2026-11-01',
@@ -76,10 +76,8 @@ describe('aggregateHenInventoryReport', () => {
     const report = aggregateHenInventoryReport(rows, catalog, 'thisMonth', now);
     expect(report).not.toBeNull();
     expect(report!.kpis.totalStock).toBe(5);
-    expect(report!.kpis.slaughterInPeriod).toBe(3);
-    expect(report!.kpis.transferInPeriod).toBe(5);
-    expect(report!.byMember[0]?.slaughterQty).toBe(3);
-    expect(report!.byMember[0]?.transferQty).toBe(5);
+    expect(report!.kpis.slaughterInPeriod).toBe(5);
+    expect(report!.byMember[0]?.slaughterQty).toBe(5);
 
     const lastPoint = report!.stockTimeseries.at(-1);
     expect(lastPoint?.byAlom['2026 alom']).toBe(5);
@@ -132,9 +130,42 @@ describe('aggregateHenInventoryReport', () => {
     const report = aggregateHenInventoryReport(rows, catalog, 'all', now);
     expect(report!.kpis.totalStock).toBe(65);
     expect(report!.kpis.intakeInPeriod).toBe(65);
+    expect(report!.byAlom.find((r) => r.alomName === '2026 alom')?.intake).toBe(
+      65,
+    );
     expect(
       report!.byAlom.find((r) => r.alomName === '2026 alom')?.stockEnd,
     ).toBe(65);
+  });
+
+  it('derives alom intake from stock delta in the range, not lifetime intake txns', () => {
+    const rows: HenReportTx[] = [
+      tx({
+        date: '2026-10-20',
+        amount: 8,
+        orgId: 'org-2025',
+        orgName: '2025 alom',
+      }),
+      tx({
+        date: '2026-10-25',
+        amount: 1,
+        orgId: 'org-2025',
+        orgName: '2025 alom',
+        debitCode: '1001',
+        creditCode: '1300',
+        debitAccountId: 'acc-peti',
+      }),
+      tx({
+        date: '2026-11-01',
+        amount: 1,
+        orgId: 'org-2025',
+        orgName: '2025 alom',
+      }),
+    ];
+    const report = aggregateHenInventoryReport(rows, catalog, 'thisMonth', now);
+    const alom = report!.byAlom.find((r) => r.alomName === '2025 alom');
+    expect(alom?.stockEnd).toBe(8);
+    expect(alom?.intake).toBe(1);
   });
 
   it('counts mortality in kpis', () => {
