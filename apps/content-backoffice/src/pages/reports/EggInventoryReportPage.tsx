@@ -46,6 +46,7 @@ import { useEggInventoryReport } from './eggInventory/useEggInventoryReport';
 import {
   ReportPageHeader,
   ReportPageShell,
+  REPORT_LAYOUT,
   ReportScrollX,
   reportBarAreaMinWidth,
   useReportChartMetrics,
@@ -119,6 +120,7 @@ const EGG_ALOM_COLORS = ['#1B7A4E', '#1D4ED8', '#C2410C'] as const;
 
 function ReportBody({ report }: { report: EggInventoryReport }) {
   const translate = useTranslate();
+  const chartMetrics = useReportChartMetrics();
   const { kpis, timeseries, byAlom, byMember } = report;
   const periods = timeseries.map((p) => p.period);
   const bucketCount = timeseries.length;
@@ -199,8 +201,21 @@ function ReportBody({ report }: { report: EggInventoryReport }) {
       </Section>
 
       <Section title={translate('app.egg_inventory.alom_title')}>
-        <ReportScrollX>
-          <Table size="small">
+        <ReportScrollX
+          minWidth={
+            chartMetrics.narrow
+              ? REPORT_LAYOUT.alomBreakdownTableMinWidthPx
+              : undefined
+          }
+        >
+          <Table
+            size="small"
+            sx={{
+              minWidth: chartMetrics.narrow
+                ? REPORT_LAYOUT.alomBreakdownTableMinWidthPx
+                : undefined,
+            }}
+          >
             <TableHead>
               <TableRow>
                 <TableCell>
@@ -396,6 +411,7 @@ function ProductionBarTrendChart({
 }) {
   const theme = useTheme();
   const chartMetrics = useReportChartMetrics();
+  const chartWidth = reportBarAreaMinWidth(periods.length, chartMetrics.narrow);
   const totals = timeseries.map(producedInPeriod);
   const totalTrend = linearTrendSeries(totals);
   const alomTrendSeries =
@@ -434,12 +450,11 @@ function ProductionBarTrendChart({
       : [];
 
   return (
-    <ReportScrollX
-      minWidth={reportBarAreaMinWidth(periods.length, chartMetrics.narrow)}
-    >
+    <ReportScrollX minWidth={chartWidth}>
       <ChartsContainer
         height={chartMetrics.narrow ? 250 : 280}
         margin={chartMetrics.containerMargin}
+        width={chartWidth}
         series={[
           ...EGG_REPORT_ALOM_NAMES.map((name, index) => ({
             type: 'bar' as const,
@@ -513,13 +528,19 @@ function MemberTimelineChart({
   members: EggMemberRow[];
 }) {
   const chartMetrics = useReportChartMetrics();
+  const chartWidth = reportBarAreaMinWidth(
+    periods.length,
+    chartMetrics.narrow,
+    {
+      groupedSeriesCount: members.length,
+    },
+  );
   return (
-    <ReportScrollX
-      minWidth={reportBarAreaMinWidth(periods.length, chartMetrics.narrow)}
-    >
+    <ReportScrollX minWidth={chartWidth}>
       <ChartsContainer
         height={chartMetrics.narrow ? 250 : 280}
         margin={chartMetrics.containerMargin}
+        width={chartWidth}
         series={members.map((member, index) => ({
           type: 'bar' as const,
           id: member.memberId,

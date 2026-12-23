@@ -9,6 +9,20 @@ import {
 } from '@mui/material';
 import type { ReactNode } from 'react';
 
+/** Layout constants for report charts and wide tables (iPhone 14 Pro ≈ 393 CSS px). */
+export const REPORT_LAYOUT = {
+  mobileReferenceWidthPx: 393,
+  narrowChartFloorPx: 320,
+  narrowPixelsPerBand: 40,
+  desktopChartFloorPx: 480,
+  desktopPixelsPerBand: 36,
+  /** Extra width per additional grouped (non-stacked) bar series in one band. */
+  groupedBarSeriesWeight: 0.55,
+  /** Cap series counted for width so many members do not force multi-screen canvases. */
+  groupedBarSeriesWidthCap: 4,
+  alomBreakdownTableMinWidthPx: 520,
+} as const;
+
 /** Responsive page chrome shared by all report routes. */
 export function ReportPageShell({ children }: { children: ReactNode }) {
   return (
@@ -54,6 +68,10 @@ const scrollX: SxProps<Theme> = {
   maxWidth: '100%',
   minWidth: 0,
   overflowX: 'auto',
+  overflowY: 'hidden',
+  overscrollBehaviorX: 'contain',
+  // Nested inside `.RaLayout-content` (overflow-x: hidden on mobile); pan-x keeps horizontal drag on iOS WebKit.
+  touchAction: 'pan-x pan-y',
   WebkitOverflowScrolling: 'touch',
 };
 
@@ -65,21 +83,65 @@ export function ReportScrollX({
   children: ReactNode;
   minWidth?: number | string | Record<string, number | string>;
 }) {
+  const resolvedMinWidth =
+    typeof minWidth === 'number'
+      ? minWidth
+      : typeof minWidth === 'string'
+        ? minWidth
+        : undefined;
+
   return (
-    <Box sx={scrollX}>
-      <Box sx={minWidth != null ? { minWidth } : undefined}>{children}</Box>
+    <Box data-testid="report-scroll-x" sx={scrollX}>
+      <Box
+        sx={{
+          flexShrink: 0,
+          // ChartsContainer sx does not reach this wrapper (MUI X attaches sx to the svg layer only).
+          '& .MuiChartsSurface-root': {
+            touchAction: 'pan-x pan-y !important',
+          },
+          ...(resolvedMinWidth != null
+            ? {
+                minWidth: resolvedMinWidth,
+                // Charts read container width from layout; min-width alone leaves them at the viewport width.
+                width: resolvedMinWidth,
+              }
+            : { maxWidth: 'none', width: 'max-content' }),
+          ...(typeof minWidth === 'object' ? { minWidth } : null),
+        }}
+      >
+        {children}
+      </Box>
     </Box>
   );
 }
+
+export type ReportBarAreaWidthOptions = {
+  /** Grouped (side-by-side) bar count per period; stacked series use 1. */
+  groupedSeriesCount?: number;
+};
 
 /** Minimum inner width so bar charts stay readable when the page scrolls sideways. */
 export function reportBarAreaMinWidth(
   rowCount: number,
   narrow: boolean,
+  options?: ReportBarAreaWidthOptions,
 ): number {
-  const base = narrow ? 280 : 480;
-  const perRow = narrow ? 28 : 36;
-  return Math.max(base, rowCount * perRow);
+  const base = narrow
+    ? REPORT_LAYOUT.narrowChartFloorPx
+    : REPORT_LAYOUT.desktopChartFloorPx;
+  const perRow = narrow
+    ? REPORT_LAYOUT.narrowPixelsPerBand
+    : REPORT_LAYOUT.desktopPixelsPerBand;
+  const groups = Math.max(1, options?.groupedSeriesCount ?? 1);
+  const groupsForWidth = Math.min(
+    groups,
+    REPORT_LAYOUT.groupedBarSeriesWidthCap,
+  );
+  const groupScale =
+    groupsForWidth > 1
+      ? 1 + (groupsForWidth - 1) * REPORT_LAYOUT.groupedBarSeriesWeight
+      : 1;
+  return Math.max(base, Math.ceil(rowCount * perRow * groupScale));
 }
 
 export function useReportChartMetrics() {
@@ -88,7 +150,7 @@ export function useReportChartMetrics() {
   return {
     narrow,
     containerMargin: narrow
-      ? ({ left: 40, right: 8, top: 16, bottom: 36 } as const)
+      ? ({ left: 40, right: 12, top: 16, bottom: 36 } as const)
       : ({ left: 52, right: 16, top: 28, bottom: 40 } as const),
     yAxisWidth: narrow ? 40 : 48,
     bandYAxisWidth: narrow ? 56 : 72,
