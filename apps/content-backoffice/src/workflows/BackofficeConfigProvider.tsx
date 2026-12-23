@@ -12,6 +12,7 @@ import {
   STRAPI_JWT_KEY,
 } from '../auth/strapiAuthStorage';
 import { STRAPI_URL } from '../config';
+import { withWakeBootstrapGuard } from '../deploy/wakeBootstrap';
 import {
   BackofficeConfigContext,
   type BackofficeConfigValue,
@@ -21,7 +22,9 @@ import {
   type BackofficeConfigResponse,
 } from './parseBackofficeConfig';
 
-const httpClient = strapiHttpClient({ storage: localStorage });
+const httpClient = withWakeBootstrapGuard(
+  strapiHttpClient({ storage: localStorage }),
+);
 
 const EMPTY_CONFIG: BackofficeConfigResponse = parseBackofficeConfig(null);
 
