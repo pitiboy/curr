@@ -2,8 +2,6 @@ import {
   HEN_INVENTORY_ACCOUNT_CODE,
   HEN_MEMBER_PRIVATE_ACCOUNT_CODE,
   HEN_MORTALITY_EXPENSE_ACCOUNT_CODE,
-  HEN_SLAUGHTER_DESCRIPTION_RE,
-  HEN_TRANSFER_DESCRIPTION_RE,
   isPoultryInventoryCurrency,
 } from './henInventory.constants';
 import {
@@ -11,6 +9,7 @@ import {
   endDateOfPeriod,
   periodKeyForPreset,
   periodsInRange,
+  startDateOfPeriod,
   type DateRangeBounds,
   type DateRangePreset,
 } from '../shared/reportDateRange';
@@ -106,12 +105,6 @@ function isMemberInventoryOutflow(
   );
 }
 
-function isSlaughter(tx: HenReportTx): boolean {
-  const desc = tx.description ?? '';
-  if (HEN_TRANSFER_DESCRIPTION_RE.test(desc)) return false;
-  return HEN_SLAUGHTER_DESCRIPTION_RE.test(desc);
-}
-
 function memberLabelFromDebit(tx: HenReportTx): string {
   const name = tx.debitAccountName?.trim() ?? '';
   const match = name.match(/^(.+?)\s+-\s+saját/i);
@@ -141,6 +134,17 @@ export function aggregateHenInventoryReport(
     normalizeDate(a.date).localeCompare(normalizeDate(b.date)),
   );
 
+  let earliestDay: string | null = null;
+  for (const tx of sorted) {
+    const day = normalizeDate(tx.date);
+    if (!earliestDay || day < earliestDay) earliestDay = day;
+  }
+
+  const fallbackFrom = earliestDay ?? bounds.to;
+  const periodList = periodsInRange(preset, bounds, fallbackFrom);
+  const intakeFrom =
+    bounds.from ?? startDateOfPeriod(periodList[0] ?? fallbackFrom, preset);
+
   const memberByPrivateId = new Map<string, HenReportMemberRef>();
   for (const m of catalog.members) {
     if (m.privateAccountId) memberByPrivateId.set(m.privateAccountId, m);
@@ -151,23 +155,19 @@ export function aggregateHenInventoryReport(
     balanceByOrg.set(id, 0);
   }
 
-  const alomIntake = new Map<string, number>();
   const alomMortality = new Map<string, number>();
+  const alomSlaughter = new Map<string, number>();
 
   let slaughterInPeriod = 0;
-  let transferInPeriod = 0;
   let mortalityInPeriod = 0;
-  let intakeInPeriod = 0;
 
   const slaughterByPeriod = new Map<string, Map<string, number>>();
-  const transferByPeriod = new Map<string, Map<string, number>>();
   const memberTotals = new Map<
     string,
     {
       memberName: string;
       accountLabel: string;
       slaughter: number;
-      transfer: number;
     }
   >();
 
@@ -178,7 +178,7 @@ export function aggregateHenInventoryReport(
   ) => {
     let row = memberTotals.get(memberId);
     if (!row) {
-      row = { memberName, accountLabel, slaughter: 0, transfer: 0 };
+      row = { memberName, accountLabel, slaughter: 0 };
       memberTotals.set(memberId, row);
     }
     return row;
@@ -198,27 +198,12 @@ export function aggregateHenInventoryReport(
     inner.set(memberId, (inner.get(memberId) ?? 0) + qty);
   };
 
-  let earliestDay: string | null = null;
-
   for (const tx of sorted) {
     const day = normalizeDate(tx.date);
-    if (!earliestDay || day < earliestDay) earliestDay = day;
-
-    if (!inSelectedPeriod(day, bounds)) continue;
 
     const alomName = (catalog.henHouseNames.get(tx.orgId) ?? tx.orgName) || '—';
 
-    if (
-      isPoultryInventoryCurrency(tx.currencyCode) &&
-      catalog.henHouseIds.has(tx.orgId) &&
-      tx.debitCode === HEN_INVENTORY_ACCOUNT_CODE &&
-      tx.creditCode !== HEN_MEMBER_PRIVATE_ACCOUNT_CODE
-    ) {
-      intakeInPeriod += tx.amount;
-      if (catalog.henHouseIds.has(tx.orgId)) {
-        alomIntake.set(alomName, (alomIntake.get(alomName) ?? 0) + tx.amount);
-      }
-    }
+    if (!inSelectedPeriod(day, bounds)) continue;
 
     if (isMortality(tx, catalog.henHouseIds)) {
       mortalityInPeriod += tx.amount;
@@ -240,15 +225,14 @@ export function aggregateHenInventoryReport(
     const row = ensureMemberRow(memberId, memberName, accountLabel);
     const period = periodKeyForPreset(day, preset);
 
-    // Kimutatásban az átadás minden tagi készletkivét (a levágás sablon is).
-    transferInPeriod += tx.amount;
-    row.transfer += tx.amount;
-    bumpOutflow(transferByPeriod, period, memberId, tx.amount);
-
-    if (isSlaughter(tx)) {
-      slaughterInPeriod += tx.amount;
-      row.slaughter += tx.amount;
-      bumpOutflow(slaughterByPeriod, period, memberId, tx.amount);
+    slaughterInPeriod += tx.amount;
+    row.slaughter += tx.amount;
+    bumpOutflow(slaughterByPeriod, period, memberId, tx.amount);
+    if (catalog.henHouseIds.has(tx.orgId)) {
+      alomSlaughter.set(
+        alomName,
+        (alomSlaughter.get(alomName) ?? 0) + tx.amount,
+      );
     }
   }
 
@@ -259,20 +243,15 @@ export function aggregateHenInventoryReport(
     }
   }
 
-  const hasStock = [...balanceByOrg.values()].some((n) => n !== 0);
-  const hasFlow =
-    slaughterInPeriod > 0 ||
-    transferInPeriod > 0 ||
-    mortalityInPeriod > 0 ||
-    intakeInPeriod > 0;
-
-  if (!hasStock && !hasFlow) return null;
-
-  const fallbackFrom = earliestDay ?? bounds.to;
-  const periodList = periodsInRange(preset, bounds, fallbackFrom);
-
   const alomNames = [...catalog.henHouseNames.values()].sort((a, b) =>
     a.localeCompare(b, 'hu'),
+  );
+
+  const rangeStartDay = bounds.from ?? intakeFrom;
+  const stockAtRangeStart = balanceByOrgBeforeDay(
+    sorted,
+    catalog.henHouseIds,
+    rangeStartDay,
   );
 
   const stockTimeseries = buildStockTimeseries(
@@ -289,7 +268,6 @@ export function aggregateHenInventoryReport(
       slaughterByMember: Object.fromEntries(
         slaughterByPeriod.get(period) ?? [],
       ),
-      transferByMember: Object.fromEntries(transferByPeriod.get(period) ?? []),
     }),
   );
 
@@ -298,13 +276,17 @@ export function aggregateHenInventoryReport(
     const orgEntry = [...catalog.henHouseNames.entries()].find(
       ([, n]) => n === alomName,
     );
-    const stockEnd = orgEntry ? (balanceByOrg.get(orgEntry[0]) ?? 0) : 0;
+    const orgId = orgEntry?.[0];
+    const stockEnd = orgId ? (balanceByOrg.get(orgId) ?? 0) : 0;
+    const stockStart = orgId ? (stockAtRangeStart.get(orgId) ?? 0) : 0;
+    const mortality = alomMortality.get(alomName) ?? 0;
+    const slaughter = alomSlaughter.get(alomName) ?? 0;
     totalStock += stockEnd;
     return {
       alomName,
       stockEnd,
-      intake: alomIntake.get(alomName) ?? 0,
-      mortality: alomMortality.get(alomName) ?? 0,
+      intake: stockEnd - stockStart + mortality + slaughter,
+      mortality,
     };
   });
 
@@ -314,16 +296,21 @@ export function aggregateHenInventoryReport(
       memberName: row.memberName,
       accountLabel: row.accountLabel,
       slaughterQty: row.slaughter,
-      transferQty: row.transfer,
     }))
-    .filter((r) => r.transferQty > 0)
-    .sort((a, b) => b.transferQty - a.transferQty);
+    .filter((r) => r.slaughterQty > 0)
+    .sort((a, b) => b.slaughterQty - a.slaughterQty);
+
+  const intakeInPeriod = byAlom.reduce((sum, row) => sum + row.intake, 0);
+  const hasStock = totalStock !== 0;
+  const hasFlow =
+    slaughterInPeriod > 0 || mortalityInPeriod > 0 || intakeInPeriod > 0;
+
+  if (!hasStock && !hasFlow) return null;
 
   return {
     kpis: {
       totalStock,
       slaughterInPeriod,
-      transferInPeriod,
       mortalityInPeriod,
       intakeInPeriod,
     },
@@ -332,6 +319,26 @@ export function aggregateHenInventoryReport(
     outflowTimeseries,
     byMember,
   };
+}
+
+function balanceByOrgBeforeDay(
+  sorted: readonly HenReportTx[],
+  henHouseIds: ReadonlySet<string>,
+  beforeDay: string,
+): Map<string, number> {
+  const balanceByOrg = new Map<string, number>();
+  for (const id of henHouseIds) {
+    balanceByOrg.set(id, 0);
+  }
+  for (const tx of sorted) {
+    const day = normalizeDate(tx.date);
+    if (day >= beforeDay) break;
+    const delta = inventoryDelta(tx, henHouseIds);
+    if (delta !== 0) {
+      balanceByOrg.set(tx.orgId, (balanceByOrg.get(tx.orgId) ?? 0) + delta);
+    }
+  }
+  return balanceByOrg;
 }
 
 function buildStockTimeseries(
@@ -374,7 +381,6 @@ export function reportHasActivity(report: HenInventoryReport): boolean {
   return (
     report.kpis.totalStock > 0 ||
     report.kpis.slaughterInPeriod > 0 ||
-    report.kpis.transferInPeriod > 0 ||
     report.kpis.intakeInPeriod > 0
   );
 }

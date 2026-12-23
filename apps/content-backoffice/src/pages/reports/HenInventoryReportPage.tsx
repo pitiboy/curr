@@ -115,25 +115,21 @@ function ReportBody({ report }: { report: HenInventoryReport }) {
           gridTemplateColumns: {
             xs: '1fr',
             sm: 'repeat(2, 1fr)',
-            md: 'repeat(5, 1fr)',
+            md: 'repeat(4, 1fr)',
           },
         }}
       >
-        <KpiTile
-          label={translate('app.hen_inventory.kpi.stock')}
-          value={kpis.totalStock}
-        />
         <KpiTile
           label={translate('app.hen_inventory.kpi.intake')}
           value={kpis.intakeInPeriod}
         />
         <KpiTile
-          label={translate('app.hen_inventory.kpi.slaughter')}
-          value={kpis.slaughterInPeriod}
+          label={translate('app.hen_inventory.kpi.stock')}
+          value={kpis.totalStock}
         />
         <KpiTile
-          label={translate('app.hen_inventory.kpi.transfer')}
-          value={kpis.transferInPeriod}
+          label={translate('app.hen_inventory.kpi.slaughter')}
+          value={kpis.slaughterInPeriod}
         />
         <KpiTile
           label={translate('app.hen_inventory.kpi.mortality')}
@@ -165,10 +161,10 @@ function ReportBody({ report }: { report: HenInventoryReport }) {
                   {translate('app.hen_inventory.alom_name')}
                 </TableCell>
                 <TableCell align="right">
-                  {translate('app.hen_inventory.kpi.stock')}
+                  {translate('app.hen_inventory.kpi.intake')}
                 </TableCell>
                 <TableCell align="right">
-                  {translate('app.hen_inventory.kpi.intake')}
+                  {translate('app.hen_inventory.kpi.stock')}
                 </TableCell>
                 <TableCell align="right">
                   {translate('app.hen_inventory.kpi.mortality')}
@@ -179,8 +175,8 @@ function ReportBody({ report }: { report: HenInventoryReport }) {
               {byAlom.map((row) => (
                 <TableRow key={row.alomName}>
                   <TableCell>{row.alomName}</TableCell>
-                  <TableCell align="right">{formatQty(row.stockEnd)}</TableCell>
                   <TableCell align="right">{formatQty(row.intake)}</TableCell>
+                  <TableCell align="right">{formatQty(row.stockEnd)}</TableCell>
                   <TableCell align="right">
                     {formatQty(row.mortality)}
                   </TableCell>
@@ -195,7 +191,6 @@ function ReportBody({ report }: { report: HenInventoryReport }) {
         <OutflowMemberBarChart
           emptyLabel={translate('app.hen_inventory.slaughter_empty')}
           members={byMember}
-          mode="transfer"
           timeseries={outflowTimeseries}
         />
       </Section>
@@ -220,9 +215,6 @@ function ReportBody({ report }: { report: HenInventoryReport }) {
                     {translate('app.hen_inventory.kpi.slaughter')}
                   </TableCell>
                   <TableCell align="right">
-                    {translate('app.hen_inventory.kpi.transfer')}
-                  </TableCell>
-                  <TableCell align="right">
                     {translate('app.hen_inventory.member_total')}
                   </TableCell>
                 </TableRow>
@@ -236,10 +228,7 @@ function ReportBody({ report }: { report: HenInventoryReport }) {
                       {formatQty(row.slaughterQty)}
                     </TableCell>
                     <TableCell align="right">
-                      {formatQty(row.transferQty)}
-                    </TableCell>
-                    <TableCell align="right">
-                      {formatQty(row.transferQty)}
+                      {formatQty(row.slaughterQty)}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -256,12 +245,7 @@ function ReportBody({ report }: { report: HenInventoryReport }) {
                   </TableCell>
                   <TableCell align="right">
                     <Typography sx={{ fontWeight: 600 }} variant="body2">
-                      {formatQty(kpis.transferInPeriod)}
-                    </Typography>
-                  </TableCell>
-                  <TableCell align="right">
-                    <Typography sx={{ fontWeight: 600 }} variant="body2">
-                      {formatQty(kpis.transferInPeriod)}
+                      {formatQty(kpis.slaughterInPeriod)}
                     </Typography>
                   </TableCell>
                 </TableRow>
@@ -327,18 +311,14 @@ function HenStockLineChart({
 function OutflowMemberBarChart({
   timeseries,
   members,
-  mode,
   emptyLabel,
 }: {
   timeseries: HenOutflowTimeseriesPoint[];
   members: HenMemberOutflowRow[];
-  mode: 'slaughter' | 'transfer';
   emptyLabel: string;
 }) {
   const chartMetrics = useReportChartMetrics();
-  const activeMembers = members.filter((m) =>
-    mode === 'slaughter' ? m.slaughterQty > 0 : m.transferQty > 0,
-  );
+  const activeMembers = members.filter((m) => m.slaughterQty > 0);
   if (activeMembers.length === 0 || timeseries.length === 0) {
     return (
       <Typography color="text.secondary" variant="body2">
@@ -348,7 +328,6 @@ function OutflowMemberBarChart({
   }
 
   const periods = timeseries.map((p) => p.period);
-  const field = mode === 'slaughter' ? 'slaughterByMember' : 'transferByMember';
 
   return (
     <ReportScrollX
@@ -361,7 +340,9 @@ function OutflowMemberBarChart({
           type: 'bar' as const,
           id: member.memberId,
           label: member.memberName,
-          data: timeseries.map((point) => point[field][member.memberId] ?? 0),
+          data: timeseries.map(
+            (point) => point.slaughterByMember[member.memberId] ?? 0,
+          ),
           color: MEMBER_BAR_COLORS[index % MEMBER_BAR_COLORS.length],
         }))}
         xAxis={[
@@ -449,11 +430,11 @@ function ReportSkeleton() {
           gridTemplateColumns: {
             xs: '1fr',
             sm: 'repeat(2, 1fr)',
-            md: 'repeat(5, 1fr)',
+            md: 'repeat(4, 1fr)',
           },
         }}
       >
-        {Array.from({ length: 5 }, (_, i) => (
+        {Array.from({ length: 4 }, (_, i) => (
           <Skeleton key={i} height={72} variant="rounded" />
         ))}
       </Box>
